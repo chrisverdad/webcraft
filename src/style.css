@@ -317,7 +317,7 @@ p {
   position: relative;
   display: grid;
   place-items: center;
-  margin-top: -20px;
+  margin-top: -48px;
 }
 .art-grid {
   position: absolute;
@@ -332,21 +332,24 @@ p {
 }
 .orbit {
   position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
   border: 1px solid rgba(135, 255, 2, 0.36);
   border-radius: 50%;
   transform: rotate(-25deg);
 }
 .orbit-large {
-  width: 340px;
-  height: 220px;
+  width: 470px;
+  height: 300px;
   box-shadow:
     0 0 55px rgba(145, 211, 92, 0.07),
     inset 0 0 40px rgba(145, 211, 92, 0.04);
   animation: orbit 18s linear infinite;
 }
 .orbit-small {
-  width: 240px;
-  height: 330px;
+  width: 340px;
+  height: 470px;
   border-color: rgba(135, 255, 2, 0.18);
   transform: rotate(50deg);
   animation: orbit 24s linear infinite reverse;
@@ -1902,6 +1905,30 @@ p {
 .emblem-image {
   filter: drop-shadow(0 0 8px rgba(135, 255, 2, 0.1));
 }
+.emblem-wrap {
+  position: relative;
+  z-index: 3;
+  transform: none;
+  width: clamp(360px, 30vw, 470px);
+  height: clamp(360px, 30vw, 470px);
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.emblem-wrap .emblem-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: none;
+}
 .outline-button {
   border-color: rgba(135, 255, 2, 0.38);
 }
@@ -2115,4 +2142,51 @@ p {
   .header-inner > .desktop-nav {
     transform: none;
   }
+}
+
+@media (max-width: 900px) {
+  .emblem-wrap {
+    width: clamp(300px, 42vw, 360px);
+    height: clamp(300px, 42vw, 360px);
+  }
+  .orbit-large {
+    width: 380px;
+    height: 250px;
+  }
+  .orbit-small {
+    width: 290px;
+    height: 380px;
+  }
+}
+
+@media (max-width: 640px) {
+  .hero-art {
+    margin-top: -28px;
+  }
+  .emblem-wrap {
+    width: 250px;
+    height: 250px;
+  }
+  .orbit-large {
+    width: 300px;
+    height: 190px;
+  }
+  .orbit-small {
+    width: 210px;
+    height: 300px;
+  }
+}
+
+@media (max-width: 380px) {
+  .emblem-wrap {
+    width: 220px;
+    height: 220px;
+  }
+}
+
+.sentry-project-card .project-image,
+.sentry-detail-cover img,
+.sentry-phase-image img {
+  object-fit: contain;
+  background: #080a09;
 }

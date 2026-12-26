@@ -1,13 +1,17 @@
 ﻿<script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { motion, AnimatePresence, LayoutGroup } from 'motion-v'
 import emblemUrl from '../img/emblem w.png'
 import logoUrl from '../img/logo w.png'
+import sentryPhase1Url from '../img/sentry/phase 1.jpeg'
+import sentryPhase2Url from '../img/sentry/phase 2.jpeg'
+import sentryPhase3Url from '../img/sentry/phase 3.jpeg'
+import sentryPhase4Url from '../img/sentry/phase 4.jpeg'
 
 const activeView = ref('home')
 const selectedProject = ref(null)
 const expandedMember = ref(null)
-const viewHistory = ref([])
+const viewHistory = []
 const mobileMenuOpen = ref(false)
 const prefersReducedMotion = ref(
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -32,18 +36,12 @@ function restoreState(state) {
 function navigateTo(view) {
   const nextState = { view, project: null, member: expandedMember.value }
   if (view !== activeView.value || selectedProject.value !== null) {
-    if (activeView.value === 'project' && view !== 'project') {
-      selectedProject.value = null
-      activeView.value = view
-      mobileMenuOpen.value = false
-      window.scrollTo({ top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' })
-      return
-    }
-    viewHistory.value.push(currentState())
+    viewHistory.push(currentState())
   }
   activeView.value = nextState.view
   selectedProject.value = nextState.project
   mobileMenuOpen.value = false
+  window.history.pushState({ appView: nextState }, '', window.location.pathname)
   window.scrollTo({ top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' })
 }
 
@@ -116,18 +114,17 @@ const projects = [
   {
     id: 'project-03',
     number: '03',
-    name: 'PROJECT ORBIT',
+    name: 'SENTRY CCTV',
     category: 'Creative Platform / Concept',
     status: 'PROJECT SLOT AVAILABLE',
-    short: 'A reserved space for an upcoming creative platform.',
-    cover: 'https://images.unsplash.com/photo-1558655146-9f40138edfeb?auto=format&fit=crop&w=1400&q=85',
-    overview: 'This space will feature an upcoming platform or creative website. Replace the sample content with the actual project story and screenshots.',
+    short: 'A creative platform for showcasing CCTV solutions.',
+    cover: sentryPhase4Url,
     accent: '03 / LAUNCH',
     phases: [
-      { title: 'Research & Direction', period: 'PHASE 01', description: 'Explore the project context, user needs, technical requirements, and creative opportunities.', image: 'https://images.unsplash.com/photo-1531403009284-440f080d1e12?auto=format&fit=crop&w=1200&q=85' },
-      { title: 'Experience Design', period: 'PHASE 02', description: 'Plan the experience, design the interface, and establish a consistent visual system.', image: 'https://images.unsplash.com/photo-1545235617-9465d2a55698?auto=format&fit=crop&w=1200&q=85' },
-      { title: 'Engineering & Content', period: 'PHASE 03', description: 'Develop the platform structure, implement features, and prepare content and media.', image: 'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=1200&q=85' },
-      { title: 'Quality & Handover', period: 'PHASE 04', description: 'Validate the experience, polish details, deploy the project, and prepare ongoing support.', image: 'https://images.unsplash.com/photo-1519389950473-47ba0277781c?auto=format&fit=crop&w=1200&q=85' },
+      { title: 'CANVA PLANNING', period: 'PHASE 01', description: "Mapped out the ideal website concept by organizing the project's goals, visual direction, content requirements, and intended user journey. Canva was used to explore initial layout ideas, establish the visual direction, and create a clear foundation for the website before moving into detailed design.", image: sentryPhase1Url },
+      { title: 'FIGMA PROTOTYPING', period: 'PHASE 02', description: "Translated the initial concept into a detailed website prototype using Figma. This phase focused on designing the website's pages, defining its layouts, and establishing navigation interactions to visualize how users would experience and move through the platform before development.", image: sentryPhase2Url },
+      { title: 'DEVELOPMENT', period: 'PHASE 03', description: "Transformed the approved Figma design into a functional website through coding and implementation. This stage focused on building the interface, implementing the planned layouts and interactions, ensuring responsive behavior, and refining the website's functionality across different devices.", image: sentryPhase3Url },
+      { title: 'DEPLOYMENT', period: 'PHASE 04', description: 'Prepared and deployed the completed website using Vercel, making the project accessible online. This final stage involved preparing the production build, configuring the deployment, and verifying that the website was properly published and accessible to users.', image: sentryPhase4Url },
     ],
   },
 ]
@@ -141,10 +138,11 @@ const services = [
 const currentProject = computed(() => projects.find(project => project.id === selectedProject.value) || null)
 
 function openProject(id) {
-  viewHistory.value.push(currentState())
+  viewHistory.push(currentState())
   selectedProject.value = id
   activeView.value = 'project'
   mobileMenuOpen.value = false
+  window.history.pushState({ appView: currentState() }, '', window.location.pathname)
   window.scrollTo({ top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' })
 }
 function goTo(view) {
@@ -154,25 +152,48 @@ function backToProjects() {
   goBack()
 }
 function goBack() {
-  const previous = viewHistory.value.pop()
+  const previous = viewHistory.pop()
   if (previous) {
     restoreState(previous)
+    window.history.replaceState({ appView: previous }, '', window.location.pathname)
   } else {
-    restoreState({ view: 'home', project: null, member: null })
+    const homeState = { view: 'home', project: null, member: null }
+    restoreState(homeState)
+    window.history.replaceState({ appView: homeState }, '', window.location.pathname)
   }
 }
 function toggleMember(id) {
   if (expandedMember.value === id) {
     expandedMember.value = null
-    if (viewHistory.value.length) {
-      const top = viewHistory.value[viewHistory.value.length - 1]
-      if (top.view === 'team' && top.member === null) viewHistory.value.pop()
+    if (viewHistory.length) {
+      const top = viewHistory[viewHistory.length - 1]
+      if (top.view === 'team' && top.member === null) viewHistory.pop()
     }
   } else {
-    if (expandedMember.value === null) viewHistory.value.push(currentState())
+    if (expandedMember.value === null) viewHistory.push(currentState())
     expandedMember.value = id
   }
 }
+
+function handleBrowserPopState() {
+  if (viewHistory.length > 0) {
+    const previous = viewHistory.pop()
+    restoreState(previous)
+  } else {
+    const homeState = { view: 'home', project: null, member: null }
+    restoreState(homeState)
+    window.history.replaceState({ appView: homeState }, '', window.location.pathname)
+  }
+}
+
+onMounted(() => {
+  window.history.replaceState({ appView: currentState() }, '', window.location.pathname)
+  window.addEventListener('popstate', handleBrowserPopState)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('popstate', handleBrowserPopState)
+})
 </script>
 
 <template>
@@ -220,7 +241,7 @@ function toggleMember(id) {
             <div class="hero-art">
               <div class="art-grid"></div>
               <div class="orbit orbit-large"></div><div class="orbit orbit-small"></div>
-              <div class="core"><motion.img :src="emblemUrl" alt="WebCraft Studio emblem" class="emblem-image" :layoutId="'home-emblem'" /><i></i></div>
+              <div class="emblem-wrap"><motion.img :src="emblemUrl" alt="WebCraft Studio emblem" class="emblem-image" :layoutId="'home-emblem'" /></div>
               <div class="art-label label-top">CREATIVE<br />ENGINEERING</div>
               <div class="art-label label-bottom">IDEAS INTO<br /><b>INTERFACES.</b></div>
               <div class="art-index">WC—001 / DIGITAL CRAFT</div>
@@ -252,7 +273,7 @@ function toggleMember(id) {
           <section class="home-projects section-wrap">
             <div class="section-heading"><div><div class="section-kicker">[ 03 / SELECTED WORK ]</div><h2>MADE TO<br /><em>MAKE AN IMPACT.</em></h2></div><button class="text-link" @click="goTo('projects')">VIEW ALL PROJECTS <span>↗</span></button></div>
             <div class="project-grid">
-              <article v-for="project in projects" :key="project.id" class="project-card">
+              <article v-for="project in projects" :key="project.id" class="project-card" :class="{ 'sentry-project-card': project.id === 'project-03' }">
                 <div class="project-image-wrap" @click="openProject(project.id)">
                   <motion.img :layoutId="project.id" :src="project.cover" :alt="project.name + ' preview'" class="project-image" />
                   <span class="image-open">↗</span><span class="image-index">{{ project.number }} / 03</span>
@@ -286,7 +307,7 @@ function toggleMember(id) {
         <motion.section v-else-if="activeView === 'projects'" key="projects" class="page-view inner-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}">
           <div class="section-wrap inner-hero"><div class="section-kicker">[ 02 / THE PORTFOLIO ]</div><h1>SELECTED<br /><em>PROJECTS.</em></h1><p>A preview of what's possible. These three spaces are ready for the real WebCraft Studio projects.</p><div class="placeholder-note"><span class="pulse-dot"></span> PROJECT PREVIEWS ARE TEMPORARY PLACEHOLDERS</div></div>
           <div class="section-wrap project-grid project-grid-page">
-            <article v-for="project in projects" :key="project.id" class="project-card">
+            <article v-for="project in projects" :key="project.id" class="project-card" :class="{ 'sentry-project-card': project.id === 'project-03' }">
               <div class="project-image-wrap" @click="openProject(project.id)">
                 <motion.img :layoutId="project.id" :src="project.cover" :alt="project.name + ' preview'" class="project-image" />
                 <span class="image-open">↗</span><span class="image-index">{{ project.number }} / 03</span>
@@ -302,7 +323,7 @@ function toggleMember(id) {
           <div class="section-wrap detail-top"><button class="back-link" @click="backToProjects">← BACK TO PROJECTS</button><span>{{ currentProject.number }} / 03 — PROJECT CASE STUDY</span></div>
           <div class="section-wrap detail-hero">
             <div class="section-kicker">[ {{ currentProject.accent }} ]</div><h1>{{ currentProject.name }}<em>.</em></h1><p>{{ currentProject.overview }}</p>
-            <div class="detail-cover"><motion.img :layoutId="currentProject.id" :src="currentProject.cover" :alt="currentProject.name + ' project cover'" /></div>
+            <div class="detail-cover" :class="{ 'sentry-detail-cover': currentProject.id === 'project-03' }"><motion.img :layoutId="currentProject.id" :src="currentProject.cover" :alt="currentProject.name + ' project cover'" /></div>
             <div class="detail-cover-caption"><span>{{ currentProject.category }}</span><span>CASE STUDY / PLACEHOLDER</span></div>
           </div>
           <section class="section-wrap timeline-section">
@@ -310,7 +331,7 @@ function toggleMember(id) {
             <div class="timeline">
               <article v-for="(phase, index) in currentProject.phases" :key="phase.period" class="timeline-item">
                 <div class="timeline-marker"><span>{{ phase.period }}</span><i></i></div>
-                <div class="timeline-content"><div><span class="phase-count">0{{ index + 1 }} / 04</span><h3>{{ phase.title }}</h3><p>{{ phase.description }}</p></div><div class="phase-image"><img :src="phase.image" :alt="phase.title + ' visual placeholder'" loading="lazy" /><span>PHASE VISUAL / REPLACE IMAGE</span></div></div>
+                <div class="timeline-content"><div><span class="phase-count">0{{ index + 1 }} / 04</span><h3>{{ phase.title }}</h3><p>{{ phase.description }}</p></div><div class="phase-image" :class="{ 'sentry-phase-image': currentProject.id === 'project-03' }"><img :src="phase.image" :alt="phase.title + ' visual'" loading="lazy" /><span>{{ currentProject.id === 'project-03' && index === 3 ? 'DEPLOYED' : 'PHASE VISUAL / REPLACE IMAGE' }}</span></div></div>
               </article>
             </div>
           </section>
