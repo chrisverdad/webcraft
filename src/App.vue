@@ -1,7 +1,7 @@
 ﻿<script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { motion, AnimatePresence, LayoutGroup } from 'motion-v'
-import emblemUrl from '../img/emblem w.png'
+import emblemUrl from '../img/emblem transparent.png'
 import logoUrl from '../img/emblem w.png'
 import sentryPhase1Url from '../img/sentry/phase 1.jpeg'
 import sentryPhase2Url from '../img/sentry/phase 2.jpeg'
