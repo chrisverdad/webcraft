@@ -11,14 +11,39 @@ import sentryPhase4Url from '../img/sentry/phase 4.jpeg'
 const activeView = ref('home')
 const selectedProject = ref(null)
 const expandedMember = ref(null)
-const viewHistory = []
 const mobileMenuOpen = ref(false)
 const activeSection = ref('home')
+const activeProjectIndex = ref(0)
+const portfolioTouchStart = ref(null)
 const prefersReducedMotion = ref(
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
 )
 let revealObserver = null
 let sectionObserver = null
+
+const viewPaths = {
+  home: '/',
+  services: '/services',
+  projects: '/projects',
+  project: '/project',
+  team: '/team',
+  contact: '/contact',
+}
+
+function viewForPath(pathname) {
+  if (pathname.startsWith('/project/')) return { view: 'project', project: pathname.split('/')[2] || null }
+  if (pathname === '/services') return { view: 'services', project: null }
+  if (pathname === '/projects') return { view: 'projects', project: null }
+  if (pathname === '/team') return { view: 'team', project: null }
+  if (pathname === '/contact') return { view: 'contact', project: null }
+  return { view: 'home', project: null }
+}
+
+function pathForState(state, section = null) {
+  if (state.view === 'project' && state.project) return `/project/${state.project}`
+  const base = viewPaths[state.view] || '/'
+  return section && state.view === 'home' ? `${base}#${section}` : base
+}
 
 function setupHomeReveal() {
   if (typeof window === 'undefined' || prefersReducedMotion.value) return
@@ -33,6 +58,12 @@ function setupHomeReveal() {
   }, { threshold: 0.14, rootMargin: '0px 0px -8% 0px' })
 
   document.querySelectorAll('.home-page .home-reveal').forEach((element) => {
+    revealObserver.observe(element)
+  })
+  document.querySelectorAll('.home-workflow-step').forEach((element) => {
+    revealObserver.observe(element)
+  })
+  document.querySelectorAll('.home-workflow-step').forEach((element) => {
     revealObserver.observe(element)
   })
 }
@@ -50,20 +81,23 @@ function restoreState(state) {
   selectedProject.value = state.project
   expandedMember.value = state.member
   mobileMenuOpen.value = false
-  window.scrollTo({ top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' })
+  nextTick(() => {
+    setupHomeReveal()
+    setupSectionObserver()
+  })
+  const scrollY = typeof state.scrollY === 'number' ? state.scrollY : 0
+  window.scrollTo({ top: scrollY, behavior: 'auto' })
 }
 
 function navigateTo(view) {
   const nextState = { view, project: null, member: expandedMember.value }
-  if (view !== activeView.value || selectedProject.value !== null) {
-    viewHistory.push(currentState())
-  }
+  history.replaceState({ appView: { ...currentState(), scrollY: window.scrollY } }, '', `${window.location.pathname}${window.location.hash}`)
   activeView.value = nextState.view
   selectedProject.value = nextState.project
   mobileMenuOpen.value = false
   activeSection.value = view
-  window.history.pushState({ appView: nextState }, '', window.location.pathname)
-  window.scrollTo({ top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' })
+  history.pushState({ appView: nextState }, '', pathForState(nextState))
+  nextTick(() => window.scrollTo({ top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' }))
 }
 
 const team = [
@@ -157,14 +191,42 @@ const services = [
 ]
 
 const currentProject = computed(() => projects.find(project => project.id === selectedProject.value) || null)
+const activePortfolioProject = computed(() => projects[activeProjectIndex.value] || projects[0])
+
+function previousProject() {
+  activeProjectIndex.value = (activeProjectIndex.value - 1 + projects.length) % projects.length
+}
+
+function nextProject() {
+  activeProjectIndex.value = (activeProjectIndex.value + 1) % projects.length
+}
+
+function handlePortfolioKeydown(event) {
+  if (event.key === 'ArrowLeft') previousProject()
+  if (event.key === 'ArrowRight') nextProject()
+}
+
+function handlePortfolioTouchStart(event) {
+  portfolioTouchStart.value = event.changedTouches?.[0]?.clientX ?? null
+}
+
+function handlePortfolioTouchEnd(event) {
+  if (portfolioTouchStart.value === null) return
+  const endX = event.changedTouches?.[0]?.clientX
+  if (typeof endX !== 'number') return
+  const distance = endX - portfolioTouchStart.value
+  if (Math.abs(distance) > 48) distance > 0 ? previousProject() : nextProject()
+  portfolioTouchStart.value = null
+}
 
 function openProject(id) {
-  viewHistory.push(currentState())
+  history.replaceState({ appView: { ...currentState(), scrollY: window.scrollY } }, '', `${window.location.pathname}${window.location.hash}`)
   selectedProject.value = id
   activeView.value = 'project'
   mobileMenuOpen.value = false
-  window.history.pushState({ appView: currentState() }, '', window.location.pathname)
-  window.scrollTo({ top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' })
+  const nextState = currentState()
+  history.pushState({ appView: nextState }, '', pathForState(nextState))
+  nextTick(() => window.scrollTo({ top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' }))
 }
 function goTo(view) {
   navigateTo(view)
@@ -183,9 +245,13 @@ function goToSection(section) {
   }
   if (activeView.value !== 'home') {
     navigateTo('home')
-    window.setTimeout(() => scrollToSection(section), prefersReducedMotion.value ? 0 : 420)
+    nextTick(() => window.setTimeout(() => {
+      scrollToSection(section)
+      history.replaceState({ appView: { ...currentState(), scrollY: window.scrollY } }, '', `/#${section}`)
+    }, prefersReducedMotion.value ? 0 : 420))
   } else {
     scrollToSection(section)
+    history.replaceState({ appView: { ...currentState(), scrollY: window.scrollY } }, '', `/#${section}`)
   }
 }
 
@@ -216,49 +282,51 @@ function setupSectionObserver() {
   })
 }
 function backToProjects() {
-  goBack()
+  if (window.history.length > 1) {
+    window.history.back()
+  } else {
+    navigateTo('projects')
+  }
 }
 function goBack() {
-  const previous = viewHistory.pop()
-  if (previous) {
-    restoreState(previous)
-    window.history.replaceState({ appView: previous }, '', window.location.pathname)
+  if (expandedMember.value) {
+    expandedMember.value = null
   } else {
-    const homeState = { view: 'home', project: null, member: null }
-    restoreState(homeState)
-    window.history.replaceState({ appView: homeState }, '', window.location.pathname)
+    navigateTo('home')
   }
 }
 function toggleMember(id) {
   if (expandedMember.value === id) {
     expandedMember.value = null
-    if (viewHistory.length) {
-      const top = viewHistory[viewHistory.length - 1]
-      if (top.view === 'team' && top.member === null) viewHistory.pop()
-    }
   } else {
-    if (expandedMember.value === null) viewHistory.push(currentState())
     expandedMember.value = id
   }
 }
 
 function handleBrowserPopState() {
-  if (viewHistory.length > 0) {
-    const previous = viewHistory.pop()
-    restoreState(previous)
-  } else {
-    const homeState = { view: 'home', project: null, member: null }
-    restoreState(homeState)
-    window.history.replaceState({ appView: homeState }, '', window.location.pathname)
+  const state = window.history.state?.appView
+  if (state) {
+    restoreState(state)
+    return
   }
+  const routeState = viewForPath(window.location.pathname)
+  const section = window.location.hash.slice(1)
+  restoreState(routeState)
+  if (routeState.view === 'home' && section) nextTick(() => scrollToSection(section))
 }
 
 onMounted(() => {
-  window.history.replaceState({ appView: currentState() }, '', window.location.pathname)
+  const routeState = viewForPath(window.location.pathname)
+  activeView.value = routeState.view
+  selectedProject.value = routeState.project
+  const initialState = { ...currentState(), scrollY: 0 }
+  window.history.replaceState({ appView: initialState }, '', window.location.pathname + window.location.hash)
   window.addEventListener('popstate', handleBrowserPopState)
   nextTick(() => {
     setupHomeReveal()
     setupSectionObserver()
+    const section = window.location.hash.slice(1)
+    if (activeView.value === 'home' && section) scrollToSection(section)
   })
 })
 
@@ -278,6 +346,7 @@ watch(activeView, () => {
 
 <template>
   <div class="site-shell">
+    <img :src="emblemUrl" alt="" aria-hidden="true" class="global-watermark" />
     <div class="ambient ambient-one"></div>
     <div class="ambient ambient-two"></div>
 
@@ -307,7 +376,6 @@ watch(activeView, () => {
       <LayoutGroup>
       <AnimatePresence mode="wait">
         <motion.section v-if="activeView === 'home'" key="home" class="page-view home-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}">
-          <img :src="emblemUrl" alt="" aria-hidden="true" class="home-watermark" />
           <section id="home" class="hero home-hero">
             <div class="home-hero-inner section-wrap">
               <div class="eyebrow home-reveal"><span class="pulse-dot"></span> INDEPENDENT DIGITAL STUDIO <span class="eyebrow-line"></span> EST. 2026</div>
@@ -339,16 +407,85 @@ watch(activeView, () => {
 
           <section id="services" class="home-services home-section-light home-reveal">
             <div class="section-wrap">
-              <div class="section-heading">
-                <div><div class="section-kicker">[ 02 / WHAT WE DO ]</div><h2>BUILT FROM<br /><em>THE GROUND UP.</em></h2></div>
-                <button class="text-link" @click="goTo('services')">ALL SERVICES <span>↗</span></button>
+              <div class="section-heading service-section-heading">
+                <div>
+                  <div class="section-kicker">[ 02 / WHAT WE DO ]</div>
+                  <h2>My <em>Services</em></h2>
+                </div>
+                <p>WebCraft delivers design, development, and ongoing support for digital experiences that feel clear, modern, and built to last.</p>
               </div>
               <div class="home-service-grid">
                 <article v-for="(service, index) in services" :key="service.number" class="home-service-card" :style="{ '--card-index': index }">
                   <span class="home-service-number">{{ service.number }}</span>
-                  <div class="home-service-mark">{{ index === 0 ? '01' : index === 1 ? '02' : '03' }}</div>
-                  <div class="home-service-content"><h3>{{ service.title }}</h3><p>{{ service.description }}</p></div>
-                  <span class="home-service-arrow">↗</span>
+
+                  <div v-if="index === 0" class="service-mockup mockup-design" aria-label="Website design preview">
+                    <div class="design-wireframe">
+                      <span></span><span></span><span></span><span></span>
+                    </div>
+                    <div class="design-browser browser-shell">
+                      <div class="browser-chrome"><i></i><i></i><i></i><span></span></div>
+                      <div class="design-site">
+                        <b>VISION</b>
+                        <strong>Ideas into<br />impact.</strong>
+                        <div class="design-site-grid"><i></i><i></i><i></i></div>
+                      </div>
+                    </div>
+                    <div class="design-phone">
+                      <div class="phone-speaker"></div>
+                      <div class="phone-screen"><b></b><strong></strong><span></span><span></span></div>
+                    </div>
+                  </div>
+
+                  <div v-else-if="index === 1" class="service-mockup mockup-development" aria-label="Website development preview">
+                    <div class="development-browser browser-shell">
+                      <div class="browser-chrome"><i></i><i></i><i></i><span></span></div>
+                      <div class="development-site">
+                        <nav><b>STUDIO</b><span>Work</span><span>About</span></nav>
+                        <div class="development-copy"><small>CREATIVE DIGITAL</small><strong>Built for<br />what's next.</strong></div>
+                        <div class="development-orbit"></div>
+                      </div>
+                    </div>
+                    <div class="development-phone">
+                      <div class="phone-speaker"></div>
+                      <div class="development-mobile-site">
+                        <b>STUDIO</b>
+                        <strong>Build<br />forward.</strong>
+                        <i></i>
+                      </div>
+                    </div>
+                    <div class="development-tab"></div>
+                  </div>
+
+                  <div v-else class="service-mockup mockup-support" aria-label="Website analytics and monitoring preview">
+                    <div class="support-dashboard">
+                      <aside>
+                        <b>W.</b>
+                        <i></i><i></i><i></i><i></i>
+                      </aside>
+                      <div class="support-main">
+                        <header><strong>Overview</strong><span>Live</span></header>
+                        <div class="support-metrics">
+                          <div><small>Performance</small><strong>98</strong><span>+12%</span></div>
+                          <div><small>Visitors</small><strong>24.8k</strong><span>+8%</span></div>
+                        </div>
+                        <div class="support-chart">
+                          <div class="chart-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                          <div class="chart-line"></div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="support-status">
+                      <i></i><span><small>Status</small><strong>All systems operational</strong></span>
+                    </div>
+                  </div>
+
+                  <div class="home-service-content">
+                    <h3>{{ service.title }}</h3>
+                    <p>{{ service.description }}</p>
+                  </div>
+                  <button class="home-service-arrow" type="button" @click="goTo('services')" :aria-label="'View ' + service.title">
+                    ↗
+                  </button>
                 </article>
               </div>
             </div>
@@ -367,8 +504,36 @@ watch(activeView, () => {
                   { number: '03', title: 'Develop', text: 'Build responsive, functional experiences around the approved design.' },
                   { number: '04', title: 'Launch', text: 'Test across devices, refine performance, and prepare for delivery.' }
                 ]" :key="step.number" class="home-workflow-step" :style="{ '--step-index': index }">
-                  <span class="home-workflow-dot"></span>
-                  <span class="home-workflow-number">{{ step.number }}</span>
+                  <div class="process-visual" :class="'process-visual-' + (index + 1)">
+                    <template v-if="index === 0">
+                      <div class="process-moodboard">
+                        <img :src="sentryPhase1Url" alt="Project planning and discovery preview" loading="lazy" width="1200" height="800" />
+                        <span>GOALS</span><i></i><i></i>
+                      </div>
+                    </template>
+                    <template v-else-if="index === 1">
+                      <div class="process-design-board">
+                        <img :src="sentryPhase2Url" alt="UI/UX design and wireframe preview" loading="lazy" width="1200" height="800" />
+                        <div class="process-wireframe"><b></b><b></b><b></b></div>
+                      </div>
+                    </template>
+                    <template v-else-if="index === 2">
+                      <div class="process-code-window">
+                        <div class="process-code-chrome"><i></i><i></i><i></i><span>WebCraft.vue</span></div>
+                        <div class="process-code-lines"><i></i><i></i><i></i><i></i><i></i></div>
+                        <img :src="sentryPhase3Url" alt="Responsive website development preview" loading="lazy" width="1200" height="800" />
+                      </div>
+                    </template>
+                    <template v-else>
+                      <div class="process-launch-window">
+                        <div class="process-launch-desktop"><img :src="sentryPhase4Url" alt="Finished website desktop preview" loading="lazy" width="1200" height="800" /></div>
+                        <div class="process-launch-phone"><img :src="sentryPhase4Url" alt="Finished website mobile preview" loading="lazy" width="1200" height="800" /></div>
+                      </div>
+                    </template>
+                  </div>
+                  <div class="process-card-meta">
+                    <span class="home-workflow-number">{{ step.number }}</span>
+                  </div>
                   <h3>{{ step.title }}</h3>
                   <p>{{ step.text }}</p>
                 </article>
@@ -378,23 +543,49 @@ watch(activeView, () => {
 
           <section id="projects" class="home-projects home-reveal">
             <div class="section-wrap">
-              <div class="section-heading">
-                <div><div class="section-kicker">[ 04 / SELECTED WORK ]</div><h2>MADE TO<br /><em>MAKE AN IMPACT.</em></h2></div>
-                <button class="text-link" @click="goTo('projects')">VIEW ALL PROJECTS <span>↗</span></button>
+              <div class="section-heading portfolio-section-heading">
+                <div>
+                  <div class="section-kicker">[ 04 / SELECTED WORK ]</div>
+                  <h2>Made to<br /><em>make an impact.</em></h2>
+                </div>
+                <button class="text-link" @click="goTo('projects')">SEE ALL PROJECTS <span>↗</span></button>
               </div>
-              <div class="home-project-list">
-                <article v-for="(project, index) in projects" :key="project.id" class="home-project-row" :class="{ 'is-featured': index === 0 }">
-                  <button class="home-project-image" type="button" @click="openProject(project.id)" :aria-label="'View ' + project.name">
-                    <motion.img :layoutId="project.id" :src="project.cover" :alt="project.name + ' preview'" class="project-image" />
-                    <span class="home-project-open">↗</span>
-                  </button>
-                  <div class="home-project-meta">
-                    <span>{{ project.number }} / {{ project.category }}</span>
-                    <h3>{{ project.name }}</h3>
-                    <p>{{ project.short }}</p>
-                    <button class="text-link" @click="openProject(project.id)">VIEW THE PROJECT <span>↗</span></button>
+              <div
+                class="portfolio-carousel"
+                role="region"
+                aria-label="Selected projects carousel"
+                tabindex="0"
+                @keydown="handlePortfolioKeydown"
+                @touchstart="handlePortfolioTouchStart"
+                @touchend="handlePortfolioTouchEnd"
+              >
+                <div class="portfolio-controls" aria-label="Project carousel controls">
+                  <span class="portfolio-counter">{{ String(activeProjectIndex + 1).padStart(2, '0') }} / {{ String(projects.length).padStart(2, '0') }}</span>
+                  <div>
+                    <button type="button" class="portfolio-arrow" @click="previousProject" aria-label="Previous project">←</button>
+                    <button type="button" class="portfolio-arrow" @click="nextProject" aria-label="Next project">→</button>
                   </div>
-                </article>
+                </div>
+                <div class="portfolio-previews">
+                  <button type="button" class="portfolio-preview portfolio-preview-main" @click="openProject(activePortfolioProject.id)" :aria-label="'View ' + activePortfolioProject.name">
+                    <motion.img :layoutId="activePortfolioProject.id + '-main'" :src="activePortfolioProject.cover" :alt="activePortfolioProject.name + ' main preview'" loading="lazy" />
+                    <span>MAIN PREVIEW</span>
+                  </button>
+                  <button type="button" class="portfolio-preview portfolio-preview-secondary" @click="openProject(activePortfolioProject.id)" :aria-label="'View ' + activePortfolioProject.name + ' phase preview'">
+                    <motion.img :layoutId="activePortfolioProject.id + '-detail'" :src="activePortfolioProject.phases[1]?.image || activePortfolioProject.cover" :alt="activePortfolioProject.name + ' alternate preview'" />
+                    <span>PROJECT DETAIL</span>
+                  </button>
+                </div>
+                <div class="portfolio-project-info">
+                  <div class="portfolio-tags">
+                    <span v-for="tag in activePortfolioProject.category.split(' / ')" :key="tag">{{ tag }}</span>
+                  </div>
+                  <div>
+                    <h3>{{ activePortfolioProject.name }}</h3>
+                    <p>{{ activePortfolioProject.short }}</p>
+                  </div>
+                  <button type="button" class="portfolio-project-link" @click="openProject(activePortfolioProject.id)" :aria-label="'Open ' + activePortfolioProject.name">↗</button>
+                </div>
               </div>
             </div>
           </section>
@@ -467,14 +658,35 @@ watch(activeView, () => {
         </motion.section>
 
         <motion.section v-else-if="activeView === 'team'" key="team" class="page-view inner-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}">
-          <div class="section-wrap inner-hero"><button v-if="expandedMember" class="back-link team-back" type="button" @click="goBack">← BACK TO TEAM</button><div class="section-kicker">[ 03 / THE PEOPLE ]</div><h1>SMALL TEAM.<br /><em>BIG IDEAS.</em></h1><p>Four perspectives, one shared goal: creating thoughtful digital experiences. Meet the people behind WebCraft Studio.</p></div>
-          <div class="section-wrap team-grid">
-            <article v-for="member in team" :key="member.id" class="team-card" :class="{ 'is-expanded': expandedMember === member.id }" @click="toggleMember(member.id)">
-              <div class="member-visual"><motion.div :layoutId="member.id" class="member-monogram"><span>{{ member.initials }}</span><i>WC / TEAM</i></motion.div><span class="member-expand">{{ expandedMember === member.id ? '−' : '+' }}</span></div>
-              <div class="member-info"><span>{{ member.role }}</span><h2>{{ member.name }}</h2><AnimatePresence><motion.p v-if="expandedMember === member.id" :initial="{opacity:0,height:0}" :animate="{opacity:1,height:'auto'}" :exit="{opacity:0,height:0}" class="member-bio">{{ member.bio }}</motion.p></AnimatePresence><div class="member-bottom"><span>WEBCRAFT STUDIO</span><span>↗</span></div></div>
-            </article>
-          </div>
-          <div class="section-wrap team-note">FOUR ROLES. ONE COLLABORATIVE PROCESS. <span>THE NAMES ABOVE ARE EDITABLE PLACEHOLDERS.</span></div>
+          <section class="team-introduction">
+            <div class="section-wrap inner-hero">
+              <button v-if="expandedMember" class="back-link team-back" type="button" @click="goBack">← BACK TO TEAM</button>
+              <div class="section-kicker">[ 03 / THE PEOPLE ]</div>
+              <h1>SMALL TEAM.<br /><em>BIG IDEAS.</em></h1>
+              <p>Four perspectives, one shared goal: creating thoughtful digital experiences. Meet the people behind WebCraft Studio.</p>
+            </div>
+          </section>
+          <section class="team-members-section">
+            <div class="section-wrap team-grid">
+              <article v-for="member in team" :key="member.id" class="team-card" :class="{ 'is-expanded': expandedMember === member.id }" @click="toggleMember(member.id)">
+                <div class="member-visual"><motion.div :layoutId="member.id" class="member-monogram"><span>{{ member.initials }}</span><i>WC / TEAM</i></motion.div><span class="member-expand">{{ expandedMember === member.id ? '−' : '+' }}</span></div>
+                <div class="member-info"><span>{{ member.role }}</span><h2>{{ member.name }}</h2><AnimatePresence><motion.p v-if="expandedMember === member.id" :initial="{opacity:0,height:0}" :animate="{opacity:1,height:'auto'}" :exit="{opacity:0,height:0}" class="member-bio">{{ member.bio }}</motion.p></AnimatePresence><div class="member-bottom"><span>WEBCRAFT STUDIO</span><span>↗</span></div></div>
+              </article>
+            </div>
+          </section>
+          <section class="team-culture-section">
+            <div class="section-wrap team-culture-inner">
+              <div class="section-kicker">[ FOUR PERSPECTIVES ]</div>
+              <h2>ONE COLLABORATIVE<br /><em>PROCESS.</em></h2>
+              <div class="team-note">FOUR ROLES. ONE COLLABORATIVE PROCESS. <span>THE NAMES ABOVE ARE EDITABLE PLACEHOLDERS.</span></div>
+            </div>
+          </section>
+          <section class="team-collaboration-section">
+            <div class="section-wrap team-collaboration-inner">
+              <p>Have an idea that needs a thoughtful team?</p>
+              <button class="button-primary" type="button" @click="goTo('contact')">START A CONVERSATION <span>↗</span></button>
+            </div>
+          </section>
         </motion.section>
 
         <motion.section v-else-if="activeView === 'contact'" key="contact" class="page-view inner-page contact-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}">
@@ -485,7 +697,7 @@ watch(activeView, () => {
     </main>
 
     <footer class="footer">
-      <div class="footer-main"><a class="brand footer-brand" href="#" @click.prevent="activeView === 'home' ? goToSection('home') : goTo('home')" aria-label="WebCraft Studio home"><img :src="logoUrl" alt="WebCraft Studio" class="brand-logo" /><span class="brand-name"><span>WebCraft</span> <span>Studio</span></span></a><p>DESIGNING THE NEXT<br />DIGITAL EXPERIENCE.</p><nav v-if="activeView === 'home'" class="footer-nav" aria-label="Homepage navigation"><button v-for="item in [{label:'About',section:'about'},{label:'Services',section:'services'},{label:'Process',section:'process'},{label:'Projects',section:'projects'},{label:'Team',section:'team'},{label:'Contact',section:'contact'}]" :key="item.section" @click="goToSection(item.section)">{{ item.label }}</button></nav><button class="footer-top" @click="activeView === 'home' ? goToSection('home') : goTo('home')">BACK TO TOP ↑</button></div>
+      <div class="footer-main"><a class="brand footer-brand" href="#" @click.prevent="activeView === 'home' ? goToSection('home') : goTo('home')" aria-label="WebCraft Studio home"><img :src="logoUrl" alt="WebCraft Studio" class="brand-logo" /><span class="brand-name"><span>WebCraft</span> <span>Studio</span></span></a><nav v-if="activeView === 'home'" class="footer-nav" aria-label="Homepage navigation"><button v-for="item in [{label:'About',section:'about'},{label:'Services',section:'services'},{label:'Process',section:'process'},{label:'Projects',section:'projects'},{label:'Team',section:'team'},{label:'Contact',section:'contact'}]" :key="item.section" @click="goToSection(item.section)">{{ item.label }}</button></nav><button class="footer-top" @click="activeView === 'home' ? goToSection('home') : goTo('home')">BACK TO TOP ↑</button></div>
       <div class="footer-bottom"><span>© 2026 WEBCRAFT STUDIO. ALL RIGHTS RESERVED.</span><span>MADE WITH INTENTION <b>●</b></span><span>PHILIPPINES</span></div>
     </footer>
   </div>
