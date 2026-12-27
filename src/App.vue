@@ -1,5 +1,5 @@
 ﻿<script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { motion, AnimatePresence, LayoutGroup } from 'motion-v'
 import emblemUrl from '../img/emblem transparent.png'
 import logoUrl from '../img/emblem w.png'
@@ -13,9 +13,29 @@ const selectedProject = ref(null)
 const expandedMember = ref(null)
 const viewHistory = []
 const mobileMenuOpen = ref(false)
+const activeSection = ref('home')
 const prefersReducedMotion = ref(
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
 )
+let revealObserver = null
+let sectionObserver = null
+
+function setupHomeReveal() {
+  if (typeof window === 'undefined' || prefersReducedMotion.value) return
+  revealObserver?.disconnect()
+  revealObserver = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('is-visible')
+        revealObserver?.unobserve(entry.target)
+      }
+    })
+  }, { threshold: 0.14, rootMargin: '0px 0px -8% 0px' })
+
+  document.querySelectorAll('.home-page .home-reveal').forEach((element) => {
+    revealObserver.observe(element)
+  })
+}
 
 function currentState() {
   return {
@@ -41,6 +61,7 @@ function navigateTo(view) {
   activeView.value = nextState.view
   selectedProject.value = nextState.project
   mobileMenuOpen.value = false
+  activeSection.value = view
   window.history.pushState({ appView: nextState }, '', window.location.pathname)
   window.scrollTo({ top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' })
 }
@@ -148,6 +169,52 @@ function openProject(id) {
 function goTo(view) {
   navigateTo(view)
 }
+function goToSection(section) {
+  mobileMenuOpen.value = false
+  if (section === 'team') {
+    goTo('team')
+    return
+  }
+  if (section === 'contact') {
+    if (activeView.value !== 'home') {
+      goTo('contact')
+      return
+    }
+  }
+  if (activeView.value !== 'home') {
+    navigateTo('home')
+    window.setTimeout(() => scrollToSection(section), prefersReducedMotion.value ? 0 : 420)
+  } else {
+    scrollToSection(section)
+  }
+}
+
+function scrollToSection(section) {
+  const target = document.getElementById(section)
+  if (!target) return
+  const headerOffset = 92
+  const top = target.getBoundingClientRect().top + window.scrollY - headerOffset
+  window.scrollTo({ top, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' })
+  activeSection.value = section
+}
+
+function setupSectionObserver() {
+  if (typeof window === 'undefined') return
+  sectionObserver?.disconnect()
+  if (activeView.value !== 'home') return
+
+  sectionObserver = new IntersectionObserver((entries) => {
+    const visible = entries
+      .filter((entry) => entry.isIntersecting)
+      .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]
+    if (visible?.target?.id) activeSection.value = visible.target.id
+  }, { rootMargin: '-18% 0px -58% 0px', threshold: [0.05, 0.25, 0.5] })
+
+  ;['home', 'about', 'services', 'process', 'projects', 'contact'].forEach((id) => {
+    const section = document.getElementById(id)
+    if (section) sectionObserver.observe(section)
+  })
+}
 function backToProjects() {
   goBack()
 }
@@ -189,10 +256,23 @@ function handleBrowserPopState() {
 onMounted(() => {
   window.history.replaceState({ appView: currentState() }, '', window.location.pathname)
   window.addEventListener('popstate', handleBrowserPopState)
+  nextTick(() => {
+    setupHomeReveal()
+    setupSectionObserver()
+  })
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('popstate', handleBrowserPopState)
+  revealObserver?.disconnect()
+  sectionObserver?.disconnect()
+})
+
+watch(activeView, () => {
+  nextTick(() => {
+    setupHomeReveal()
+    setupSectionObserver()
+  })
 })
 </script>
 
@@ -201,24 +281,24 @@ onBeforeUnmount(() => {
     <div class="ambient ambient-one"></div>
     <div class="ambient ambient-two"></div>
 
-    <header class="topbar">
+    <header class="topbar" :class="{ 'home-topbar': activeView === 'home' }">
       <div class="header-inner">
         <a class="brand" href="#" @click.prevent="goTo('home')" aria-label="WebCraft Studio home">
           <img :src="logoUrl" alt="WebCraft Studio" class="brand-logo" />
           <span class="brand-name"><span>WebCraft</span> <span>Studio</span></span>
         </a>
         <nav class="desktop-nav" aria-label="Main navigation">
-          <button v-for="item in [{label:'Home',view:'home'},{label:'Services',view:'services'},{label:'Projects',view:'projects'},{label:'Team',view:'team'}]" :key="item.view" :class="{ active: activeView === item.view || (activeView === 'project' && item.view === 'projects') }" @click="goTo(item.view)">{{ item.label }}</button>
+          <button v-for="item in [{label:'Home',section:'home'},{label:'About',section:'about'},{label:'Services',section:'services'},{label:'Process',section:'process'},{label:'Projects',section:'projects'},{label:'Team',section:'team'},{label:'Contact Us',section:'contact'}]" :key="item.section" :class="{ active: activeView === 'home' ? activeSection === item.section : (item.section === 'team' && activeView === 'team') || (item.section === 'projects' && activeView === 'projects') || (item.section === 'projects' && activeView === 'project') || (item.section === 'services' && activeView === 'services') || (item.section === 'contact' && activeView === 'contact') || (item.section === 'home' && activeView === 'home') }" @click="goToSection(item.section)">{{ item.label }}</button>
         </nav>
-        <button class="nav-cta" @click="goTo('contact')">LET'S TALK <span>↗</span></button>
+        <button class="nav-cta" @click="goToSection('contact')">LET'S TALK <span>↗</span></button>
         <button class="mobile-menu-button" type="button" :aria-expanded="mobileMenuOpen" aria-controls="mobile-navigation" aria-label="Toggle navigation" @click="mobileMenuOpen = !mobileMenuOpen">
           <span></span><span></span>
         </button>
       </div>
       <AnimatePresence>
         <motion.nav v-if="mobileMenuOpen" id="mobile-navigation" class="mobile-nav" aria-label="Mobile navigation" :initial="{opacity:0,y:-8}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-8}" :transition="{duration:prefersReducedMotion ? 0 : .2}">
-          <button v-for="item in [{label:'Home',view:'home'},{label:'Services',view:'services'},{label:'Projects',view:'projects'},{label:'Team',view:'team'}]" :key="item.view" :class="{ active: activeView === item.view || (activeView === 'project' && item.view === 'projects') }" @click="goTo(item.view)">{{ item.label }}</button>
-          <button class="mobile-talk" @click="goTo('contact')">LET'S TALK ↗</button>
+          <button v-for="item in [{label:'Home',section:'home'},{label:'About',section:'about'},{label:'Services',section:'services'},{label:'Process',section:'process'},{label:'Projects',section:'projects'},{label:'Team',section:'team'},{label:'Contact Us',section:'contact'}]" :key="item.section" :class="{ active: activeView === 'home' ? activeSection === item.section : (item.section === 'team' && activeView === 'team') || (item.section === 'projects' && activeView === 'projects') || (item.section === 'projects' && activeView === 'project') || (item.section === 'services' && activeView === 'services') || (item.section === 'contact' && activeView === 'contact') || (item.section === 'home' && activeView === 'home') }" @click="goToSection(item.section)">{{ item.label }}</button>
+          <button class="mobile-talk" @click="goToSection('contact')">LET'S TALK ↗</button>
         </motion.nav>
       </AnimatePresence>
     </header>
@@ -226,30 +306,26 @@ onBeforeUnmount(() => {
     <main>
       <LayoutGroup>
       <AnimatePresence mode="wait">
-        <motion.section v-if="activeView === 'home'" key="home" class="page-view" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}">
-          <section class="hero section-wrap">
-            <div class="hero-copy">
-              <div class="eyebrow"><span class="pulse-dot"></span> INDEPENDENT DIGITAL STUDIO <span class="eyebrow-line"></span> EST. 2026</div>
-              <h1>WE BUILD<br />THE <em>WEB</em><br />DIFFERENT<span class="green-dot">.</span></h1>
-              <p class="hero-description">We turn ideas into meaningful digital experiences. From first sketch to final launch, we design, develop, and maintain websites built to move businesses forward.</p>
-              <div class="hero-actions">
-                <button class="button-primary" @click="goTo('projects')">EXPLORE OUR WORK <span>↗</span></button>
-                <button class="button-quiet" @click="goTo('services')">WHAT WE DO <span>↓</span></button>
+        <motion.section v-if="activeView === 'home'" key="home" class="page-view home-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}">
+          <img :src="emblemUrl" alt="" aria-hidden="true" class="home-watermark" />
+          <section id="home" class="hero home-hero">
+            <div class="home-hero-inner section-wrap">
+              <div class="eyebrow home-reveal"><span class="pulse-dot"></span> INDEPENDENT DIGITAL STUDIO <span class="eyebrow-line"></span> EST. 2026</div>
+              <h1 class="home-reveal"><span>WE BUILD</span><span>THE <em>WEB</em></span><span>DIFFERENT<span class="green-dot">.</span></span></h1>
+              <div class="home-hero-stage">
+                <div class="home-hero-copy home-reveal">
+                  <p>We turn ideas into meaningful digital experiences. From first sketch to final launch, we design, develop, and maintain websites built to move businesses forward.</p>
+                  <div class="hero-actions">
+                    <button class="button-primary" @click="goTo('projects')">EXPLORE OUR WORK <span>↗</span></button>
+                    <button class="button-quiet" @click="goTo('services')">WHAT WE DO <span>↓</span></button>
+                  </div>
+                </div>
               </div>
-              <div class="hero-note"><span>01—03</span> DESIGN. DEVELOP. MAINTAIN.</div>
+              <div class="hero-bottom home-reveal"><span>SCROLL TO EXPLORE</span><span class="scroll-line"></span><span>PHILIPPINES / AVAILABLE FOR PROJECTS</span></div>
             </div>
-            <div class="hero-art">
-              <div class="art-grid"></div>
-              <div class="orbit orbit-large"></div><div class="orbit orbit-small"></div>
-              <div class="emblem-wrap"><motion.img :src="emblemUrl" alt="WebCraft Studio emblem" class="emblem-image" :layoutId="'home-emblem'" /></div>
-              <div class="art-label label-top">CREATIVE<br />ENGINEERING</div>
-              <div class="art-label label-bottom">IDEAS INTO<br /><b>INTERFACES.</b></div>
-              <div class="art-index">WC—001 / DIGITAL CRAFT</div>
-            </div>
-            <div class="hero-bottom"><span>SCROLL TO EXPLORE</span><span class="scroll-line"></span><span>PHILIPPINES / AVAILABLE FOR PROJECTS</span></div>
           </section>
 
-          <section class="intro section-wrap">
+          <section id="about" class="intro home-intro section-wrap home-reveal">
             <div class="section-kicker">[ 01 / THE STUDIO ]</div>
             <div class="intro-content">
               <h2>GOOD IDEAS<br />DESERVE A <em>GREAT</em><br />DIGITAL HOME.</h2>
@@ -261,35 +337,87 @@ onBeforeUnmount(() => {
             </div>
           </section>
 
-          <section class="home-services section-wrap">
-            <div class="section-heading"><div><div class="section-kicker">[ 02 / WHAT WE DO ]</div><h2>BUILT FROM<br /><em>THE GROUND UP.</em></h2></div><button class="text-link" @click="goTo('services')">ALL SERVICES <span>↗</span></button></div>
-            <div class="service-strip">
-              <article v-for="service in services" :key="service.number" class="service-mini">
-                <span class="mini-number">{{ service.number }} / SERVICE</span><h3>{{ service.title }}</h3><p>{{ service.description }}</p><span class="mini-arrow">↗</span>
-              </article>
+          <section id="services" class="home-services home-section-light home-reveal">
+            <div class="section-wrap">
+              <div class="section-heading">
+                <div><div class="section-kicker">[ 02 / WHAT WE DO ]</div><h2>BUILT FROM<br /><em>THE GROUND UP.</em></h2></div>
+                <button class="text-link" @click="goTo('services')">ALL SERVICES <span>↗</span></button>
+              </div>
+              <div class="home-service-grid">
+                <article v-for="(service, index) in services" :key="service.number" class="home-service-card" :style="{ '--card-index': index }">
+                  <span class="home-service-number">{{ service.number }}</span>
+                  <div class="home-service-mark">{{ index === 0 ? '01' : index === 1 ? '02' : '03' }}</div>
+                  <div class="home-service-content"><h3>{{ service.title }}</h3><p>{{ service.description }}</p></div>
+                  <span class="home-service-arrow">↗</span>
+                </article>
+              </div>
             </div>
           </section>
 
-          <section class="home-projects section-wrap">
-            <div class="section-heading"><div><div class="section-kicker">[ 03 / SELECTED WORK ]</div><h2>MADE TO<br /><em>MAKE AN IMPACT.</em></h2></div><button class="text-link" @click="goTo('projects')">VIEW ALL PROJECTS <span>↗</span></button></div>
-            <div class="project-grid">
-              <article v-for="project in projects" :key="project.id" class="project-card" :class="{ 'sentry-project-card': project.id === 'project-03' }">
-                <div class="project-image-wrap" @click="openProject(project.id)">
-                  <motion.img :layoutId="project.id" :src="project.cover" :alt="project.name + ' preview'" class="project-image" />
-                  <span class="image-open">↗</span><span class="image-index">{{ project.number }} / 03</span>
-                </div>
-                <div class="project-meta"><div><span>{{ project.category }}</span><h3>{{ project.name }}</h3></div><span class="project-status">{{ project.status }}</span></div>
-                <p class="project-short">{{ project.short }}</p>
-                <button class="outline-button" @click="openProject(project.id)">VIEW THE PROJECT <span>↗</span></button>
-              </article>
+          <section id="process" class="home-workflow home-reveal">
+            <div class="section-wrap">
+              <div class="section-heading">
+                <div><div class="section-kicker">[ 03 / HOW WE WORK ]</div><h2>FROM IDEA<br /><em>TO EXPERIENCE.</em></h2></div>
+                <p class="home-workflow-lead">A considered process for design, development, and ongoing support.</p>
+              </div>
+              <div class="home-workflow-track">
+                <article v-for="(step, index) in [
+                  { number: '01', title: 'Discover', text: 'Understand the client, audience, goals, and project requirements.' },
+                  { number: '02', title: 'Design', text: 'Shape the interface, visual direction, structure, and user experience.' },
+                  { number: '03', title: 'Develop', text: 'Build responsive, functional experiences around the approved design.' },
+                  { number: '04', title: 'Launch', text: 'Test across devices, refine performance, and prepare for delivery.' }
+                ]" :key="step.number" class="home-workflow-step" :style="{ '--step-index': index }">
+                  <span class="home-workflow-dot"></span>
+                  <span class="home-workflow-number">{{ step.number }}</span>
+                  <h3>{{ step.title }}</h3>
+                  <p>{{ step.text }}</p>
+                </article>
+              </div>
             </div>
           </section>
 
-          <section class="commitment section-wrap">
-            <div class="section-kicker">[ 04 / OUR COMMITMENT ]</div>
-            <h2>NOT JUST A WEBSITE.<br /><em>A LONG-TERM PARTNER.</em></h2>
-            <p>We are committed to reliable, creative, and professional website services that help businesses grow digitally. From initial design and development to continuous maintenance and support, we focus on quality solutions and long-term value.</p>
-            <span class="commitment-quote">“LET'S BUILD, IMPROVE, AND MAINTAIN YOUR DIGITAL PRESENCE TOGETHER.”</span>
+          <section id="projects" class="home-projects home-reveal">
+            <div class="section-wrap">
+              <div class="section-heading">
+                <div><div class="section-kicker">[ 04 / SELECTED WORK ]</div><h2>MADE TO<br /><em>MAKE AN IMPACT.</em></h2></div>
+                <button class="text-link" @click="goTo('projects')">VIEW ALL PROJECTS <span>↗</span></button>
+              </div>
+              <div class="home-project-list">
+                <article v-for="(project, index) in projects" :key="project.id" class="home-project-row" :class="{ 'is-featured': index === 0 }">
+                  <button class="home-project-image" type="button" @click="openProject(project.id)" :aria-label="'View ' + project.name">
+                    <motion.img :layoutId="project.id" :src="project.cover" :alt="project.name + ' preview'" class="project-image" />
+                    <span class="home-project-open">↗</span>
+                  </button>
+                  <div class="home-project-meta">
+                    <span>{{ project.number }} / {{ project.category }}</span>
+                    <h3>{{ project.name }}</h3>
+                    <p>{{ project.short }}</p>
+                    <button class="text-link" @click="openProject(project.id)">VIEW THE PROJECT <span>↗</span></button>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <section id="trust" class="commitment home-trust home-reveal">
+            <div class="section-wrap">
+              <div class="section-kicker">[ 05 / OUR COMMITMENT ]</div>
+              <h2>NOT JUST A WEBSITE.<br /><em>A LONG-TERM PARTNER.</em></h2>
+              <div class="home-trust-grid">
+                <p>We are committed to reliable, creative, and professional website services that help businesses grow digitally. From initial design and development to continuous maintenance and support, we focus on quality solutions and long-term value.</p>
+                <blockquote>“LET'S BUILD, IMPROVE, AND MAINTAIN YOUR DIGITAL PRESENCE TOGETHER.”</blockquote>
+              </div>
+            </div>
+          </section>
+
+          <section id="contact" class="home-contact home-reveal">
+            <div class="section-wrap home-contact-inner">
+              <div><div class="section-kicker">[ 06 / LET'S WORK TOGETHER ]</div><h2>HAVE AN IDEA?<br /><em>LET'S BUILD IT.</em></h2></div>
+              <div class="home-contact-copy">
+                <p>Tell us what you're imagining. We'd love to help you design, develop, or maintain your next digital experience.</p>
+                <a class="button-primary" href="mailto:hello@webcraftstudio.com">GET IN TOUCH <span>↗</span></a>
+              </div>
+            </div>
           </section>
         </motion.section>
 
@@ -357,7 +485,7 @@ onBeforeUnmount(() => {
     </main>
 
     <footer class="footer">
-      <div class="footer-main"><a class="brand footer-brand" href="#" @click.prevent="goTo('home')" aria-label="WebCraft Studio home"><img :src="logoUrl" alt="WebCraft Studio" class="brand-logo" /><span class="brand-name"><span>WebCraft</span> <span>Studio</span></span></a><p>DESIGNING THE NEXT<br />DIGITAL EXPERIENCE.</p><button class="footer-top" @click="goTo('home')">BACK TO TOP ↑</button></div>
+      <div class="footer-main"><a class="brand footer-brand" href="#" @click.prevent="activeView === 'home' ? goToSection('home') : goTo('home')" aria-label="WebCraft Studio home"><img :src="logoUrl" alt="WebCraft Studio" class="brand-logo" /><span class="brand-name"><span>WebCraft</span> <span>Studio</span></span></a><p>DESIGNING THE NEXT<br />DIGITAL EXPERIENCE.</p><nav v-if="activeView === 'home'" class="footer-nav" aria-label="Homepage navigation"><button v-for="item in [{label:'About',section:'about'},{label:'Services',section:'services'},{label:'Process',section:'process'},{label:'Projects',section:'projects'},{label:'Team',section:'team'},{label:'Contact',section:'contact'}]" :key="item.section" @click="goToSection(item.section)">{{ item.label }}</button></nav><button class="footer-top" @click="activeView === 'home' ? goToSection('home') : goTo('home')">BACK TO TOP ↑</button></div>
       <div class="footer-bottom"><span>© 2026 WEBCRAFT STUDIO. ALL RIGHTS RESERVED.</span><span>MADE WITH INTENTION <b>●</b></span><span>PHILIPPINES</span></div>
     </footer>
   </div>
