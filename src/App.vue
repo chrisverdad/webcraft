@@ -7,6 +7,7 @@ import sentryPhase1Url from '../img/sentry/phase 1.jpeg'
 import sentryPhase2Url from '../img/sentry/phase 2.jpeg'
 import sentryPhase3Url from '../img/sentry/phase 3.jpeg'
 import sentryPhase4Url from '../img/sentry/phase 4.jpeg'
+import defaultTeamAvatarUrl from '../img/default-team-avatar.svg'
 
 const activeView = ref('home')
 const selectedProject = ref(null)
@@ -20,6 +21,9 @@ const prefersReducedMotion = ref(
 )
 let revealObserver = null
 let sectionObserver = null
+let pendingScroll = null
+let pendingSection = null
+let previousScrollRestoration = null
 
 const viewPaths = {
   home: '/',
@@ -46,8 +50,9 @@ function pathForState(state, section = null) {
 }
 
 function setupHomeReveal() {
-  if (typeof window === 'undefined' || prefersReducedMotion.value) return
   revealObserver?.disconnect()
+  revealObserver = null
+  if (typeof window === 'undefined' || prefersReducedMotion.value || activeView.value !== 'home') return
   revealObserver = new IntersectionObserver((entries) => {
     entries.forEach((entry) => {
       if (entry.isIntersecting) {
@@ -57,13 +62,7 @@ function setupHomeReveal() {
     })
   }, { threshold: 0.14, rootMargin: '0px 0px -8% 0px' })
 
-  document.querySelectorAll('.home-page .home-reveal').forEach((element) => {
-    revealObserver.observe(element)
-  })
-  document.querySelectorAll('.home-workflow-step').forEach((element) => {
-    revealObserver.observe(element)
-  })
-  document.querySelectorAll('.home-workflow-step').forEach((element) => {
+  document.querySelectorAll('.home-page .home-reveal, .home-page .home-workflow-step').forEach((element) => {
     revealObserver.observe(element)
   })
 }
@@ -76,28 +75,61 @@ function currentState() {
   }
 }
 
+function updateCurrentScrollPosition(scrollY) {
+  const appView = window.history.state?.appView
+  if (!appView) return
+  window.history.replaceState(
+    { appView: { ...appView, scrollY } },
+    '',
+    `${window.location.pathname}${window.location.hash}`,
+  )
+}
+
 function restoreState(state) {
   activeView.value = state.view
   selectedProject.value = state.project
   expandedMember.value = state.member
   mobileMenuOpen.value = false
+  pendingScroll = {
+    top: typeof state.scrollY === 'number' ? state.scrollY : 0,
+    behavior: 'instant',
+  }
+}
+
+function applyPendingScroll() {
+  if (pendingSection && activeView.value === 'home') {
+    const section = pendingSection
+    pendingSection = null
+    pendingScroll = null
+    const scrollY = scrollToSection(section)
+    if (typeof scrollY === 'number') updateCurrentScrollPosition(scrollY)
+  } else if (pendingScroll) {
+    const { top, behavior } = pendingScroll
+    pendingScroll = null
+    window.scrollTo({ top, behavior })
+  }
+}
+
+function initializeMountedView() {
   nextTick(() => {
     setupHomeReveal()
     setupSectionObserver()
+    applyPendingScroll()
   })
-  const scrollY = typeof state.scrollY === 'number' ? state.scrollY : 0
-  window.scrollTo({ top: scrollY, behavior: 'auto' })
 }
 
-function navigateTo(view) {
+function navigateTo(view, section = null) {
+  const viewChanged = activeView.value !== view
   const nextState = { view, project: null, member: expandedMember.value }
   history.replaceState({ appView: { ...currentState(), scrollY: window.scrollY } }, '', `${window.location.pathname}${window.location.hash}`)
   activeView.value = nextState.view
   selectedProject.value = nextState.project
   mobileMenuOpen.value = false
   activeSection.value = view
-  history.pushState({ appView: nextState }, '', pathForState(nextState))
-  nextTick(() => window.scrollTo({ top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' }))
+  history.pushState({ appView: { ...nextState, scrollY: 0 } }, '', pathForState(nextState, section))
+  pendingSection = section
+  pendingScroll = section ? null : { top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' }
+  if (!viewChanged) nextTick(applyPendingScroll)
 }
 
 const team = [
@@ -105,28 +137,24 @@ const team = [
     id: 'member-01',
     name: 'RYAN',
     role: 'Team Leader / Graphics Designer',
-    initials: '01',
     bio: 'Leads the team and oversees project direction while creating compelling visual designs, graphics, and creative assets that establish each project’s identity.'
   },
   {
     id: 'member-02',
     name: 'MELVY',
-    role: 'Project Management & Documentation / QA',
-    initials: '02',
+    role: 'Documentation / QA',
     bio: 'Coordinates project requirements, manages documentation, monitors progress, and performs quality assurance to ensure every deliverable meets the expected standards.'
   },
   {
     id: 'member-03',
     name: 'CYRIL',
     role: 'Developer',
-    initials: '03',
     bio: 'Develops and implements website features, builds functional interfaces, and ensures that each solution works smoothly and reliably.'
   },
   {
     id: 'member-04',
     name: 'CHRISTIAN',
     role: 'Developer',
-    initials: '04',
     bio: 'Transforms designs and project requirements into responsive, interactive web experiences while maintaining clean code, usability, and performance.'
   },
 ];
@@ -220,13 +248,17 @@ function handlePortfolioTouchEnd(event) {
 }
 
 function openProject(id) {
+  const viewChanged = activeView.value !== 'project' || selectedProject.value !== id
+  const fromView = activeView.value
   history.replaceState({ appView: { ...currentState(), scrollY: window.scrollY } }, '', `${window.location.pathname}${window.location.hash}`)
   selectedProject.value = id
   activeView.value = 'project'
   mobileMenuOpen.value = false
   const nextState = currentState()
-  history.pushState({ appView: nextState }, '', pathForState(nextState))
-  nextTick(() => window.scrollTo({ top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' }))
+  history.pushState({ appView: { ...nextState, fromView } }, '', pathForState(nextState))
+  pendingSection = null
+  pendingScroll = { top: 0, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' }
+  if (!viewChanged) nextTick(applyPendingScroll)
 }
 function goTo(view) {
   navigateTo(view)
@@ -244,24 +276,31 @@ function goToSection(section) {
     }
   }
   if (activeView.value !== 'home') {
-    navigateTo('home')
-    nextTick(() => window.setTimeout(() => {
-      scrollToSection(section)
-      history.replaceState({ appView: { ...currentState(), scrollY: window.scrollY } }, '', `/#${section}`)
-    }, prefersReducedMotion.value ? 0 : 420))
+    navigateTo('home', section)
   } else {
-    scrollToSection(section)
-    history.replaceState({ appView: { ...currentState(), scrollY: window.scrollY } }, '', `/#${section}`)
+    const currentPath = `${window.location.pathname}${window.location.hash}`
+    const nextPath = pathForState(currentState(), section)
+    const previousScrollY = window.scrollY
+    if (currentPath !== nextPath) {
+      history.replaceState({ appView: { ...currentState(), scrollY: previousScrollY } }, '', currentPath)
+    }
+    const scrollY = scrollToSection(section)
+    if (currentPath !== nextPath) {
+      history.pushState({ appView: { ...currentState(), scrollY: scrollY ?? window.scrollY } }, '', nextPath)
+    } else if (typeof scrollY === 'number') {
+      updateCurrentScrollPosition(scrollY)
+    }
   }
 }
 
 function scrollToSection(section) {
   const target = document.getElementById(section)
-  if (!target) return
+  if (!target) return null
   const headerOffset = 92
-  const top = target.getBoundingClientRect().top + window.scrollY - headerOffset
+  const top = Math.max(0, target.getBoundingClientRect().top + window.scrollY - headerOffset)
   window.scrollTo({ top, behavior: prefersReducedMotion.value ? 'auto' : 'smooth' })
   activeSection.value = section
+  return top
 }
 
 function setupSectionObserver() {
@@ -282,7 +321,7 @@ function setupSectionObserver() {
   })
 }
 function backToProjects() {
-  if (window.history.length > 1) {
+  if (window.history.state?.appView?.fromView === 'projects') {
     window.history.back()
   } else {
     navigateTo('projects')
@@ -304,18 +343,23 @@ function toggleMember(id) {
 }
 
 function handleBrowserPopState() {
-  const state = window.history.state?.appView
-  if (state) {
-    restoreState(state)
-    return
-  }
   const routeState = viewForPath(window.location.pathname)
+  const state = window.history.state?.appView || {}
+  const viewChanged = activeView.value !== routeState.view || selectedProject.value !== routeState.project
+  pendingSection = null
+  restoreState({ ...state, ...routeState })
   const section = window.location.hash.slice(1)
-  restoreState(routeState)
-  if (routeState.view === 'home' && section) nextTick(() => scrollToSection(section))
+  if (routeState.view === 'home' && section && typeof state.scrollY !== 'number') {
+    pendingSection = section
+  }
+  if (!viewChanged) {
+    nextTick(applyPendingScroll)
+  }
 }
 
 onMounted(() => {
+  previousScrollRestoration = window.history.scrollRestoration
+  window.history.scrollRestoration = 'manual'
   const routeState = viewForPath(window.location.pathname)
   activeView.value = routeState.view
   selectedProject.value = routeState.project
@@ -323,25 +367,23 @@ onMounted(() => {
   window.history.replaceState({ appView: initialState }, '', window.location.pathname + window.location.hash)
   window.addEventListener('popstate', handleBrowserPopState)
   nextTick(() => {
-    setupHomeReveal()
-    setupSectionObserver()
     const section = window.location.hash.slice(1)
-    if (activeView.value === 'home' && section) scrollToSection(section)
+    if (activeView.value === 'home' && section) {
+      const scrollY = scrollToSection(section)
+      if (typeof scrollY === 'number') updateCurrentScrollPosition(scrollY)
+    }
   })
 })
 
 onBeforeUnmount(() => {
+  if (previousScrollRestoration !== null) {
+    window.history.scrollRestoration = previousScrollRestoration
+  }
   window.removeEventListener('popstate', handleBrowserPopState)
   revealObserver?.disconnect()
   sectionObserver?.disconnect()
 })
 
-watch(activeView, () => {
-  nextTick(() => {
-    setupHomeReveal()
-    setupSectionObserver()
-  })
-})
 </script>
 
 <template>
@@ -375,7 +417,7 @@ watch(activeView, () => {
     <main>
       <LayoutGroup>
       <AnimatePresence mode="wait">
-        <motion.section v-if="activeView === 'home'" key="home" class="page-view home-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}">
+        <motion.section v-if="activeView === 'home'" key="home" class="page-view home-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}" @vue:mounted="initializeMountedView">
           <section id="home" class="hero home-hero">
             <div class="home-hero-inner section-wrap">
               <div class="eyebrow home-reveal"><span class="pulse-dot"></span> INDEPENDENT DIGITAL STUDIO <span class="eyebrow-line"></span> EST. 2026</div>
@@ -568,11 +610,11 @@ watch(activeView, () => {
                 </div>
                 <div class="portfolio-previews">
                   <button type="button" class="portfolio-preview portfolio-preview-main" @click="openProject(activePortfolioProject.id)" :aria-label="'View ' + activePortfolioProject.name">
-                    <motion.img :layoutId="activePortfolioProject.id + '-main'" :src="activePortfolioProject.cover" :alt="activePortfolioProject.name + ' main preview'" loading="lazy" />
+                    <motion.img :layoutId="activePortfolioProject.id + '-main'" :src="activePortfolioProject.cover" :alt="activePortfolioProject.name + ' main preview'" loading="lazy" decoding="async" />
                     <span>MAIN PREVIEW</span>
                   </button>
                   <button type="button" class="portfolio-preview portfolio-preview-secondary" @click="openProject(activePortfolioProject.id)" :aria-label="'View ' + activePortfolioProject.name + ' phase preview'">
-                    <motion.img :layoutId="activePortfolioProject.id + '-detail'" :src="activePortfolioProject.phases[1]?.image || activePortfolioProject.cover" :alt="activePortfolioProject.name + ' alternate preview'" />
+                    <motion.img :layoutId="activePortfolioProject.id + '-detail'" :src="activePortfolioProject.phases[1]?.image || activePortfolioProject.cover" :alt="activePortfolioProject.name + ' alternate preview'" loading="lazy" decoding="async" />
                     <span>PROJECT DETAIL</span>
                   </button>
                 </div>
@@ -612,7 +654,7 @@ watch(activeView, () => {
           </section>
         </motion.section>
 
-        <motion.section v-else-if="activeView === 'services'" key="services" class="page-view inner-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}">
+        <motion.section v-else-if="activeView === 'services'" key="services" class="page-view inner-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}" @vue:mounted="initializeMountedView">
           <div class="section-wrap inner-hero"><div class="section-kicker">[ 01 / OUR CAPABILITIES ]</div><h1>WHAT WE<br /><em>BRING TO THE WEB.</em></h1><p>Creative thinking meets technical execution. Explore the services that take your online presence from an idea to an experience.</p></div>
           <div class="section-wrap service-list">
             <article v-for="service in services" :key="service.number" class="service-row">
@@ -623,12 +665,12 @@ watch(activeView, () => {
           <section class="section-wrap service-end"><h2>HAVE SOMETHING<br /><em>IN MIND?</em></h2><button class="button-primary" @click="goTo('contact')">START A CONVERSATION ↗</button></section>
         </motion.section>
 
-        <motion.section v-else-if="activeView === 'projects'" key="projects" class="page-view inner-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}">
+        <motion.section v-else-if="activeView === 'projects'" key="projects" class="page-view inner-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}" @vue:mounted="initializeMountedView">
           <div class="section-wrap inner-hero"><div class="section-kicker">[ 02 / THE PORTFOLIO ]</div><h1>SELECTED<br /><em>PROJECTS.</em></h1><p>A preview of what's possible. These three spaces are ready for the real WebCraft Studio projects.</p><div class="placeholder-note"><span class="pulse-dot"></span> PROJECT PREVIEWS ARE TEMPORARY PLACEHOLDERS</div></div>
           <div class="section-wrap project-grid project-grid-page">
             <article v-for="project in projects" :key="project.id" class="project-card" :class="{ 'sentry-project-card': project.id === 'project-03' }">
               <div class="project-image-wrap" @click="openProject(project.id)">
-                <motion.img :layoutId="project.id" :src="project.cover" :alt="project.name + ' preview'" class="project-image" />
+                <motion.img :layoutId="project.id" :src="project.cover" :alt="project.name + ' preview'" class="project-image" loading="lazy" decoding="async" />
                 <span class="image-open">↗</span><span class="image-index">{{ project.number }} / 03</span>
               </div>
               <div class="project-meta"><div><span>{{ project.category }}</span><h3>{{ project.name }}</h3></div><span class="project-status">{{ project.status }}</span></div>
@@ -638,7 +680,7 @@ watch(activeView, () => {
           </div>
         </motion.section>
 
-        <motion.section v-else-if="activeView === 'project' && currentProject" :key="currentProject.id" class="page-view inner-page project-detail" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}">
+        <motion.section v-else-if="activeView === 'project' && currentProject" :key="currentProject.id" class="page-view inner-page project-detail" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}" @vue:mounted="initializeMountedView">
           <div class="section-wrap detail-top"><button class="back-link" @click="backToProjects">← BACK TO PROJECTS</button><span>{{ currentProject.number }} / 03 — PROJECT CASE STUDY</span></div>
           <div class="section-wrap detail-hero">
             <div class="section-kicker">[ {{ currentProject.accent }} ]</div><h1>{{ currentProject.name }}<em>.</em></h1><p>{{ currentProject.overview }}</p>
@@ -657,7 +699,7 @@ watch(activeView, () => {
           <section class="section-wrap detail-footer"><span>END OF CASE STUDY / {{ currentProject.number }}</span><button class="button-primary" @click="backToProjects">EXPLORE MORE PROJECTS ↗</button></section>
         </motion.section>
 
-        <motion.section v-else-if="activeView === 'team'" key="team" class="page-view inner-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}">
+        <motion.section v-else-if="activeView === 'team'" key="team" class="page-view inner-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}" @vue:mounted="initializeMountedView">
           <section class="team-introduction">
             <div class="section-wrap inner-hero">
               <button v-if="expandedMember" class="back-link team-back" type="button" @click="goBack">← BACK TO TEAM</button>
@@ -669,7 +711,7 @@ watch(activeView, () => {
           <section class="team-members-section">
             <div class="section-wrap team-grid">
               <article v-for="member in team" :key="member.id" class="team-card" :class="{ 'is-expanded': expandedMember === member.id }" @click="toggleMember(member.id)">
-                <div class="member-visual"><motion.div :layoutId="member.id" class="member-monogram"><span>{{ member.initials }}</span><i>WC / TEAM</i></motion.div><span class="member-expand">{{ expandedMember === member.id ? '−' : '+' }}</span></div>
+                <div class="member-visual"><motion.div :layoutId="member.id" class="member-monogram"><img :src="member.photo || defaultTeamAvatarUrl" :alt="member.photo ? `${member.name} profile photo` : ''" class="member-avatar-image" /></motion.div><span class="member-expand">{{ expandedMember === member.id ? '−' : '+' }}</span></div>
                 <div class="member-info"><span>{{ member.role }}</span><h2>{{ member.name }}</h2><AnimatePresence><motion.p v-if="expandedMember === member.id" :initial="{opacity:0,height:0}" :animate="{opacity:1,height:'auto'}" :exit="{opacity:0,height:0}" class="member-bio">{{ member.bio }}</motion.p></AnimatePresence><div class="member-bottom"><span>WEBCRAFT STUDIO</span><span>↗</span></div></div>
               </article>
             </div>
@@ -689,7 +731,7 @@ watch(activeView, () => {
           </section>
         </motion.section>
 
-        <motion.section v-else-if="activeView === 'contact'" key="contact" class="page-view inner-page contact-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}">
+        <motion.section v-else-if="activeView === 'contact'" key="contact" class="page-view inner-page contact-page" :initial="{opacity:0,y:16}" :animate="{opacity:1,y:0}" :exit="{opacity:0,y:-12}" :transition="{duration:.35}" @vue:mounted="initializeMountedView">
           <div class="section-wrap contact-content"><div class="section-kicker">[ 04 / LET'S WORK TOGETHER ]</div><h1>HAVE AN IDEA?<br /><em>LET'S BUILD IT.</em></h1><p>Tell us what you're imagining. We'd love to help you design, develop, or maintain your next digital experience.</p><a class="button-primary contact-mail" href="mailto:hello@webcraftstudio.com">GET IN TOUCH <span>↗</span></a><span class="contact-placeholder">REPLACE WITH YOUR OFFICIAL EMAIL / SOCIAL LINKS</span></div>
         </motion.section>
       </AnimatePresence>
